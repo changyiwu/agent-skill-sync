@@ -1,6 +1,6 @@
 ---
 name: skill-sync
-description: 技能副本同步助手。當使用者說「同步技能」、「同步技能副本」、「技能同步」、「把技能複製到四個 agent」、「更新技能安裝副本」、「技能改完了幫我同步」等任何要把專案裡的技能原始檔覆蓋到 Claude Code／Codex／OpenCode／Antigravity 全域技能目錄的請求時，請一定要使用此技能。本技能會遞迴找出專案裡的技能、以 frontmatter 的 name 決定安裝名（改名安裝的技能也涵蓋）、先用 git 驗證原始檔可信（防雲端硬碟餵出過期內容）、只用 Copy-Item 從磁碟複製、逐檔 hash 比對證明副本真的一致，並維護一份跨電腦的安裝清單，指出「只有這台沒裝」的技能。
+description: 技能副本同步助手。當使用者說「同步技能」、「同步技能副本」、「技能同步」、「把技能複製到四個 agent」、「更新技能安裝副本」、「技能改完了幫我同步」等任何要把專案裡的技能原始檔覆蓋到 Claude Code／Codex／OpenCode／Antigravity 全域技能目錄的請求時，請一定要使用此技能。本技能會找出專案根目錄 skills/ 底下的全域技能（.agents/skills、.claude/skills 是專案級，不裝全域）、以 frontmatter 的 name 決定安裝名（改名安裝的技能也涵蓋）、先用 git 驗證原始檔可信（防雲端硬碟餵出過期內容）、只用 Copy-Item 從磁碟複製、逐檔 hash 比對證明副本真的一致，並維護一份跨電腦的安裝清單，指出「只有這台沒裝」的技能。
 ---
 
 # 技能副本同步助手
@@ -45,32 +45,42 @@ Agent 從 Bash 呼叫 `pwsh -File` 時，腳本開頭要加 `[Console]::OutputEn
 
 ## 步驟 1：偵測來源技能
 
-來源＝使用者當下的專案根目錄（沒講就用當前工作目錄；不確定就問）。技能可能在**任意深度**（很多技能包放在 `skills/` 子資料夾），所以要遞迴找 `SKILL.md`：
+來源＝使用者當下的專案根目錄（沒講就用當前工作目錄；不確定就問）。**全域技能只收 `<專案根目錄>/skills/<資料夾>/SKILL.md` 這一層**，其他位置一律不收：
 
 ```powershell
 $src  = (Get-Location).Path
 $sep  = [IO.Path]::DirectorySeparatorChar     # Windows 是 \、macOS 是 /；後面每個步驟都會用到
-$skip = '[\\/](\.git|node_modules|\.venv|venv|site-packages|generated|dist|build|__pycache__)[\\/]'
-$all  = @(Get-ChildItem $src -Recurse -Filter 'SKILL.md' -File -ErrorAction SilentlyContinue |
-          Where-Object { $_.FullName.Substring($src.Length) -notmatch $skip })   # 比相對路徑，不是 FullName
-$sub  = @($all | Where-Object { $_.Directory.FullName -ne $src } | Sort-Object { $_.FullName.Length })
-$pick = if ($sub.Count -gt 0) { $sub } else { @($all) }
+$skip = '[\\/](\.git|node_modules|\.venv|venv|site-packages|generated|dist|build|__pycache__)[\\/]'   # 步驟 4、5、6 用
+$rel  = { param($p) $p.Substring($src.Length).TrimStart('\', '/') }
 
-$roots = @(); $skills = @()
-foreach ($f in $pick) {
-  $dir = $f.Directory.FullName
-  if ($roots | Where-Object { $dir.StartsWith($_ + $sep) }) { continue }  # 被外層技能包住，不算獨立技能
-  $roots += $dir
-  $name = ((Get-Content $f.FullName -TotalCount 12 | Where-Object { $_ -match '^\s*name:' } |
-            Select-Object -First 1) -replace '^\s*name:\s*','').Trim().Trim('"',"'")
-  $skills += [pscustomobject]@{
-    Path        = $dir
-    Folder      = if ($dir -eq $src) { '.' } else { $dir.Substring($src.Length).TrimStart('\', '/') }
-    InstallName = $name
-    Valid       = ($name -match '^[A-Za-z0-9._-]+$')
+$skillsDir = Join-Path $src 'skills'
+$skills = @(); $noSkill = @()
+if (Test-Path -LiteralPath $skillsDir) {
+  foreach ($d in Get-ChildItem -LiteralPath $skillsDir -Directory) {
+    $f = Join-Path $d.FullName 'SKILL.md'
+    if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { $noSkill += & $rel $d.FullName; continue }
+    $name = ((Get-Content -LiteralPath $f -TotalCount 12 | Where-Object { $_ -match '^\s*name:' } |
+              Select-Object -First 1) -replace '^\s*name:\s*','').Trim().Trim('"',"'")
+    $skills += [pscustomobject]@{
+      Path        = $d.FullName
+      Folder      = & $rel $d.FullName
+      InstallName = $name
+      Valid       = ($name -match '^[A-Za-z0-9._-]+$')
+    }
   }
 }
 $skills | Format-Table Folder, InstallName, Valid -AutoSize
+if (-not $skills) { "⏭️ 這個專案沒有 skills/<資料夾>/SKILL.md，沒有要裝全域的技能" }
+foreach ($n in $noSkill) { "⚠️ {0} 底下沒有 SKILL.md（放錯層？），未收" -f $n }
+
+# 專案級技能：只列出來讓人知道「看到了、刻意不裝」，不進 $skills
+$local = @(foreach ($base in (Join-Path $src '.agents' 'skills'), (Join-Path $src '.claude' 'skills')) {
+  if (-not (Test-Path -LiteralPath $base)) { continue }
+  Get-ChildItem -LiteralPath $base -Directory |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') } |
+    ForEach-Object { & $rel $_.FullName }
+})
+if ($local) { "ℹ️ 專案級技能（不裝全域，略過）：" + ($local -join '、') }
 
 # 同名來源：兩份以上 SKILL.md 宣告同一個 name: → 步驟 4 會對同一個目標排兩次複製
 $dupes = @($skills | Group-Object InstallName | Where-Object { $_.Count -gt 1 })
@@ -81,13 +91,27 @@ foreach ($g in $dupes) {
 if (-not $dupes) { "✅ 沒有同名來源" }
 ```
 
-三個設計要點，改動前先看懂：
+### 為什麼只收 `skills/`：技能放置規則
 
-- **安裝名 ＝ frontmatter 的 `name:`**。這是各家工具的規則（資料夾名要跟 `name:` 一致），所以「來源資料夾 → 安裝名」的對照關係**本來就寫在源檔裡**，不需要另外手維護一張會過期的對照表。
-- **根目錄的 `SKILL.md` 是整包標記，不是技能**。技能包常在根目錄放一份介紹整包的 `SKILL.md`（例：`name: claude-code-lazy-packs`），它跟 `skills/` 是兄弟關係。只要子資料夾裡找得到技能，根目錄那份就略過；**只有**全專案找不到子技能時，才把根目錄自己當成單一技能（專案根目錄直接放 `SKILL.md`、沒有任何子技能的寫法）。
-- **`$skip` 不是可有可無**。實測會撈到安裝器產生的測試副本（`generated/`）與 Python 套件內建的技能（`site-packages/`），照同步等於拿垃圾覆蓋。
+技能放哪裡，依「裝不裝全域」決定（規則正本在 `agent-project-flow` 專案 `AGENTS.md`〈工作約定〉，那邊另有檢查器 `tools/check-skills.py`）：
 
-⚠️ **`$skip` 一定要比對「相對路徑」（`.Substring($src.Length)`），不能比對 `FullName`。**這條在步驟 1、5、6 三個地方都成立。拿 `FullName` 去比的話，一個放在 `D:\build\my-skills\` 的專案，每個檔案的完整路徑都會命中 `\build\` 而被排除——步驟 1 的後果是**偵測到 0 個技能、而且不報錯**（實測驗證過）。失敗方式是「什麼都沒發生」，比複製錯還難發現。
+| 位置 | 身分 | 本技能怎麼處理 |
+|------|------|----------------|
+| `skills/<資料夾>/SKILL.md` | **全域技能的正本** | 收進 `$skills`，同步到四家 |
+| `.agents/skills/<名>/SKILL.md` | **專案級技能的正本**，只在該專案內用 | 只列出來，**不裝全域** |
+| `.claude/skills/<名>/SKILL.md` | 專案級技能給 Claude Code 的**入口檔**（只有同 `name`／`description`，內文叫 agent 去讀 `.agents/skills/<名>/SKILL.md`） | 只列出來，**不裝全域** |
+| 其他位置（根目錄 `SKILL.md`、`skills/` 更深一層、`<專案>/skill/`…） | 放置違規 | 不收。根目錄的 `SKILL.md` 多半是整包介紹，不是技能 |
+
+**理由：位置本身就是「要不要裝全域」的宣告，不必再猜。**舊版遞迴掃整個專案，於是 `.claude/skills/` 的入口檔會跟正本同名、搶同一個全域目錄（見下方〈同名來源〉），而 `.agents/skills/` 的專案級正本會被當成全域技能裝出去——裝出去後到處都能觸發，違反「專案級」的本意。只掃 `skills/` 一層，兩個問題都從源頭消失。
+
+兩個設計要點，改動前先看懂：
+
+- **安裝名 ＝ frontmatter 的 `name:`**。這是各家工具的規則（資料夾名要跟 `name:` 一致），所以「來源資料夾 → 安裝名」的對照關係**本來就寫在源檔裡**，不需要另外手維護一張會過期的對照表。`skills/` 底下資料夾名 ≠ `name` 是允許的（例：`skills/08-draw` → `claude-draw`）。
+- **`skills/<資料夾>/` 裡更深的 `SKILL.md`（子技能、範本）不是獨立技能**，步驟 5 會整個資料夾遞迴複製，跟著外層一起裝。
+
+**`$skip` 不是可有可無**。技能資料夾裡會長出每台機器自己產生的衍生物（`__pycache__/`、`.venv/`、安裝器產生的 `generated/`），複製與比對時不排除，等於拿垃圾覆蓋、而且步驟 6 永遠報不一致。
+
+⚠️ **`$skip` 一定要比對「相對路徑」（`.Substring(<來源>.Length)`），不能比對 `FullName`。**這條在步驟 4（首裝）、5、6 都成立。拿 `FullName` 去比的話，一個放在 `D:\build\my-skills\` 的專案，每個檔案的完整路徑都會命中 `\build\` 而被排除——後果是**什麼都沒複製、比對也是 0 檔，而且不報錯**（實測驗證過）。失敗方式是「什麼都沒發生」，比複製錯還難發現。
 
 把 `Folder → InstallName` 對照念給使用者確認，再往下走。有 `Valid` 為 `False` 的（`name:` 有空白或中文，不能當資料夾名）→ **停下來**問使用者那一項該裝成什麼名字，或是否根本不該全域安裝。
 
@@ -95,16 +119,18 @@ if (-not $dupes) { "✅ 沒有同名來源" }
 
 有 `⚠️ 同名來源` → **停下來**，把每組的所有路徑念給使用者，問哪一份才是正本，**不要自動挑**。
 
-典型成因是**入口檔**：專案把正本放在 `skills/<技能>/`，另外在 `.claude/skills/`、`.agents/skills/` 放只有相同 frontmatter、內文指向正本的入口檔，讓 agent 在專案內自動觸發（例：`media-youtube-publish` 的 `youtube-long`、`youtube-shorts`）。入口檔和正本同名，所以步驟 4 會對同一個全域目錄排兩次複製，而且 `$pick` 依路徑長度排序、路徑較長的入口檔排在後面——**入口檔會把全域副本的 `SKILL.md` 蓋掉**，副本只剩「去讀正本」一句話、而那個相對路徑在全域目錄根本不存在。步驟 6 會報不一致，但兩筆計畫各自拿自己的來源比，正本那筆報 `SKILL.md` 內容差異、入口檔那筆報一堆「副本多出」，看起來像兩個不相干的問題，很難看出根因是同名——所以要在步驟 1 就擋下來。
+**在現行放置規則下，同名來源本身就代表放置違規**——一個全域技能只該有一份正本。步驟 1 只掃 `skills/` 一層，所以還會撞名的只剩：`skills/` 底下兩個資料夾宣告同一個 `name:`（典型是改名時舊資料夾沒刪，例如 `skills/08-draw` 與 `skills/draw` 都寫 `name: draw`）。停下來之前，若這台有 `agent-project-flow` 專案（維護用，選用；沒有就跳過），先在那裡跑 `python tools/check-skills.py`，它會一併找出步驟 1 看不到的情形（跨 repo 撞名 A2、全域技能多放了 `.claude/skills/` 入口 A5、專案級技能被裝到全域 B8）。**正解是修來源的放置，不是在這裡挑一份同步**。
 
-使用者指定正本後，把其他同名來源從 `$skills` 剔掉再往下走：
+為什麼一定要擋：同名會讓步驟 4 對同一個全域目錄排兩次複製，後排的那份會把先排的 `SKILL.md` 蓋掉。步驟 6 雖然會報不一致，但兩筆計畫各自拿自己的來源比，一筆報 `SKILL.md` 內容差異、另一筆報一堆「副本多出」，看起來像兩個不相干的問題，很難看出根因是同名。（舊版遞迴掃描時代的實例：`media-youtube-publish` 的 `youtube-long`、`youtube-shorts` 當時正本在 `skills/`、另有 `.claude/skills/` 入口，入口把全域副本蓋成只剩「去讀正本」一句話。這兩個現在已改成 `.agents/skills/` 專案級，步驟 1 不會再收它們。）
+
+若使用者決定這次先照某一份同步、來源晚點再修，把其他同名來源從 `$skills` 剔掉再往下走：
 
 ```powershell
 $keep   = '<使用者指定的 Folder>'
 $skills = @($skills | Where-Object { $_.InstallName -ne '<同名的 InstallName>' -or $_.Folder -eq $keep })
 ```
 
-⚠️ **不要把 `.claude`／`.agents` 加進 `$skip` 當成解法。**有些專案真的把正本放在那裡（技能只給這個專案用、或專案本身就是技能包），一律排除會讓它們偵測到 0 個技能。同名要靠使用者判斷，不靠路徑猜。
+⚠️ **不要為了「找到更多技能」把掃描改回遞迴、或把 `.agents/skills/`、`.claude/skills/` 加回來源。**放在那裡的是專案級技能，刻意不裝全域；以前「有些專案真的把全域正本放在 `.agents`／`.claude`」的情況已依放置規則全數搬進 `skills/`。哪天又看到全域技能放在那兩處，那是放置違規，修來源（搬進 `skills/`），不要放寬本技能。
 
 有子技能或範本資料夾（例如 `templates/`）不用另外處理——步驟 5 是整個資料夾遞迴複製。
 
@@ -482,7 +508,8 @@ if ($manifestDir) {
 - ❌ 跳過步驟 2 直接複製（可能把所有副本一起降版）
 - ❌ 跳過步驟 6 就說「已同步」
 - ❌ 拿**資料夾名**當安裝名（鐵則 4）
-- ❌ 步驟 1 有「同名來源」時自己挑一份往下跑（例如挑路徑最短的）——一律停下來問使用者哪份是正本；也不要為此把 `.claude`／`.agents` 加進 `$skip`
+- ❌ 步驟 1 有「同名來源」時自己挑一份往下跑（例如挑路徑最短的）——一律停下來問使用者哪份是正本
+- ❌ 把 `.agents/skills/`、`.claude/skills/` 的專案級技能裝到全域，或把步驟 1 改回遞迴掃描（步驟 1〈為什麼只收 `skills/`〉）
 - ❌ 把來源有、但四家都沒裝的技能自動補裝（步驟 4）——**包括「別台有裝」的那些**，那只是提示，不是授權
 - ❌ 自動刪掉「🔀 安裝名對不上」列出的舊副本（步驟 4）——三個訊號是提示不是判決，刪除一律先問
 - ❌ 拿別台的安裝清單當**版本**依據（清單只記有沒有裝，版本一律問 git）

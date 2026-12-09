@@ -6,7 +6,7 @@
 
 | 技能 | 口令 | 做什麼 |
 |------|------|--------|
-| `skill-sync` | 「同步技能」 | 遞迴找出專案裡的技能 → 用 git 驗證源檔可信 → `Copy-Item` 覆蓋已存在的安裝副本 → 逐檔 hash 比對回報 |
+| `skill-sync` | 「同步技能」 | 找出專案 `skills/` 底下的技能 → 用 git 驗證源檔可信 → `Copy-Item` 覆蓋已存在的安裝副本 → 逐檔 hash 比對回報 |
 
 適用於任何「原始檔放在專案資料夾、安裝副本散在各工具技能目錄」的技能包。來源資料夾名與安裝名**不一樣也沒關係**（例：`skills/08-draw` → `claude-draw`）。
 
@@ -61,7 +61,7 @@ foreach ($d in $dests) {
 
 技能會：
 
-1. **遞迴**找出這個專案裡的 `SKILL.md`（技能常放在 `skills/` 子資料夾），讀每份的 frontmatter `name:` 當安裝名，把「來源資料夾 → 安裝名」對照念給你確認
+1. 找出這個專案根目錄 `skills/<資料夾>/SKILL.md`（只收這一層；`.agents/skills/`、`.claude/skills/` 是只給該專案用的專案級技能，列出來但不裝全域），讀每份的 frontmatter `name:` 當安裝名，把「來源資料夾 → 安裝名」對照念給你確認
 2. 先 `git fetch`，再跑 `git diff HEAD --stat` 與 `git rev-list --left-right --count 'HEAD...@{u}'` 判斷源檔可不可信（落後遠端就停下來）。**不 fetch 的話 `@{u}` 是上次 fetch 的舊快照，落後根本測不出來**
 3. 規劃同步矩陣：**某個技能在哪幾家已經裝過，就只覆蓋那幾家**；沒裝的讀跨電腦清單分成「只有這台沒裝」與「都沒裝」兩類，列出來問你要不要首裝
 4. 逐檔 `Copy-Item` 覆蓋內容，排除 `__pycache__`、`.venv`、`node_modules` 等每台機器自己產生的衍生物
