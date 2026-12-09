@@ -71,6 +71,14 @@ foreach ($f in $pick) {
   }
 }
 $skills | Format-Table Folder, InstallName, Valid -AutoSize
+
+# 同名來源：兩份以上 SKILL.md 宣告同一個 name: → 步驟 4 會對同一個目標排兩次複製
+$dupes = @($skills | Group-Object InstallName | Where-Object { $_.Count -gt 1 })
+foreach ($g in $dupes) {
+  "⚠️ 同名來源 {0}（{1} 份）：" -f $g.Name, $g.Count
+  $g.Group | ForEach-Object { "     {0}" -f $_.Folder }
+}
+if (-not $dupes) { "✅ 沒有同名來源" }
 ```
 
 三個設計要點，改動前先看懂：
@@ -82,6 +90,21 @@ $skills | Format-Table Folder, InstallName, Valid -AutoSize
 ⚠️ **`$skip` 一定要比對「相對路徑」（`.Substring($src.Length)`），不能比對 `FullName`。**這條在步驟 1、5、6 三個地方都成立。拿 `FullName` 去比的話，一個放在 `D:\build\my-skills\` 的專案，每個檔案的完整路徑都會命中 `\build\` 而被排除——步驟 1 的後果是**偵測到 0 個技能、而且不報錯**（實測驗證過）。失敗方式是「什麼都沒發生」，比複製錯還難發現。
 
 把 `Folder → InstallName` 對照念給使用者確認，再往下走。有 `Valid` 為 `False` 的（`name:` 有空白或中文，不能當資料夾名）→ **停下來**問使用者那一項該裝成什麼名字，或是否根本不該全域安裝。
+
+### 同名來源：停下來問哪個是正本
+
+有 `⚠️ 同名來源` → **停下來**，把每組的所有路徑念給使用者，問哪一份才是正本，**不要自動挑**。
+
+典型成因是**入口檔**：專案把正本放在 `skills/<技能>/`，另外在 `.claude/skills/`、`.agents/skills/` 放只有相同 frontmatter、內文指向正本的入口檔，讓 agent 在專案內自動觸發（例：`media-youtube-publish` 的 `youtube-long`、`youtube-shorts`）。入口檔和正本同名，所以步驟 4 會對同一個全域目錄排兩次複製，而且 `$pick` 依路徑長度排序、路徑較長的入口檔排在後面——**入口檔會把全域副本的 `SKILL.md` 蓋掉**，副本只剩「去讀正本」一句話、而那個相對路徑在全域目錄根本不存在。步驟 6 會報不一致，但兩筆計畫各自拿自己的來源比，正本那筆報 `SKILL.md` 內容差異、入口檔那筆報一堆「副本多出」，看起來像兩個不相干的問題，很難看出根因是同名——所以要在步驟 1 就擋下來。
+
+使用者指定正本後，把其他同名來源從 `$skills` 剔掉再往下走：
+
+```powershell
+$keep   = '<使用者指定的 Folder>'
+$skills = @($skills | Where-Object { $_.InstallName -ne '<同名的 InstallName>' -or $_.Folder -eq $keep })
+```
+
+⚠️ **不要把 `.claude`／`.agents` 加進 `$skip` 當成解法。**有些專案真的把正本放在那裡（技能只給這個專案用、或專案本身就是技能包），一律排除會讓它們偵測到 0 個技能。同名要靠使用者判斷，不靠路徑猜。
 
 有子技能或範本資料夾（例如 `templates/`）不用另外處理——步驟 5 是整個資料夾遞迴複製。
 
@@ -459,6 +482,7 @@ if ($manifestDir) {
 - ❌ 跳過步驟 2 直接複製（可能把所有副本一起降版）
 - ❌ 跳過步驟 6 就說「已同步」
 - ❌ 拿**資料夾名**當安裝名（鐵則 4）
+- ❌ 步驟 1 有「同名來源」時自己挑一份往下跑（例如挑路徑最短的）——一律停下來問使用者哪份是正本；也不要為此把 `.claude`／`.agents` 加進 `$skip`
 - ❌ 把來源有、但四家都沒裝的技能自動補裝（步驟 4）——**包括「別台有裝」的那些**，那只是提示，不是授權
 - ❌ 自動刪掉「🔀 安裝名對不上」列出的舊副本（步驟 4）——三個訊號是提示不是判決，刪除一律先問
 - ❌ 拿別台的安裝清單當**版本**依據（清單只記有沒有裝，版本一律問 git）
