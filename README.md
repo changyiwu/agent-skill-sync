@@ -78,7 +78,7 @@ foreach ($d in $dests) {
 pwsh -NoProfile -File (Join-Path $HOME '.claude' 'skills' 'skill-sync' 'verify-copies.ps1') -Source .
 ```
 
-（路徑換成你裝了 `skill-sync` 的那一家目錄。）它只讀不寫：不複製、不刪除、不動 git、不更新安裝清單。結束代碼 0＝全部一致，1＝有不一致。
+（路徑換成你裝了 `skill-sync` 的那一家目錄。）加 `-Siblings` 會連同層的專案一起驗，再加 `-Brief` 只印不一致的項目——換了一台電腦、想知道這台有哪些全域技能沒跟上時用這個組合。它只讀不寫：不複製、不刪除、不動 git、不更新安裝清單。結束代碼 0＝全部一致，1＝有不一致。
 
 兩個限制：
 

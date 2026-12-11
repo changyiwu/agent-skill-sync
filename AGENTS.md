@@ -39,7 +39,7 @@
 - [x] 階段十一：從**來源端**封住 CRLF 無聲改寫路徑（28 個 repo 補 `.gitattributes`，並寫進 `project-init` 讓新 repo 一建立就有）
 - [x] 階段十二：全專案審查，補掉三個「檢查看起來有效、實際失效」的洞（步驟 1 的排除規則比錯對象、步驟 2 沒 `fetch`、CRLF 知識只在 `AGENTS.md` 而執行時讀不到）
 - [x] 階段十三：補掉第四個同類的洞——步驟 2 的 git 指令**自己失敗**時，空輸出與「真的乾淨」在畫面上一模一樣，整道守門變成蓋章放行（改為檢查 `$?`）；順帶封住步驟 6 兩個會製造假差異／假雜訊的實作坑（`>` 轉向改寫換行、`$bad` 裡的缺檔餵進 `Get-FileFacts` 噴例外）
-- [x] 階段十四：步驟 6 的驗證抽成 `verify-copies.ps1`（2026-12-11），多出「只驗不複製」模式；`project-shutdown` 的收工檢查呼叫同一支。**只在 Windows 實測過**
+- [x] 階段十四：步驟 6 的驗證抽成 `verify-copies.ps1`（2026-12-11），多出「只驗不複製」模式；`project-startup`（每次開工驗所有同層專案）與 `project-shutdown`（收工補漏，只驗本專案）呼叫同一支。**只在 Windows 實測過**
 
 ## 資料夾結構
 
@@ -78,7 +78,7 @@ agent-skill-sync/
 - **沙箱會攔下含 `Remove-Item` 的整段 PowerShell 指令**（訊息 `system path '/' is blocked`），清暫存檔改用 Bash 的 `rm`
 - **不要用 Bash heredoc 寫 PowerShell 腳本**：`<<'EOF'` 這種帶引號的形式照理不展開，但實測 `\\` 仍被吃成 `\`——`$skip` 的 `[\\/]` 變成 `[\/]`（只剩正斜線），在 Windows 路徑上**永遠不匹配**，複製與比對會混進 `__pycache__\`、`generated\` 這類衍生物且**不報錯**。失敗方式與 `SKILL.md` 步驟 1 那條 `$skip` 警告是同一類。寫 `.ps1` 一律用 Write 工具。**同一類的變形：用 Bash `while read n p` 把 Windows 路徑清單餵給 pwsh**——沒加 `-r` 的 `read` 會吃掉所有 `\`，來源路徑變成不存在的資料夾，逐檔驗證卻報 `OK（0 檔）`（2026-10-27 實測）。路徑清單一律寫在 `.ps1` 裡用 `Join-Path` 組，並把「來源檔數 = 0」當成失敗
 - **步驟 1 只收 `<專案根目錄>/skills/<資料夾>/SKILL.md`，不要改回遞迴掃描**。依 2026-12-09 定案的技能放置規則（正本在 `agent-project-flow` 的 `AGENTS.md`，檢查器 `tools/check-skills.py`），`.agents/skills/` 是專案級正本、`.claude/skills/` 是它的 Claude 入口，兩者都不裝全域。同名來源在新規則下就是放置違規，修來源不修技能；細節與理由在 `SKILL.md` 步驟 1
-- **逐檔驗證的正本是 `skills/skill-sync/verify-copies.ps1`，不要在 `SKILL.md` 或別的專案另寫一份比對**。要驗就呼叫它（`project-shutdown` 的收工檢查就是這樣做）。它的 `$skip`、`$dests` 與 `SKILL.md` 步驟 1、4 是同一份規則，改一邊要一起改另一邊。它只讀不寫、不問 git，所以「不一致」不能直接讀成「副本落後」
+- **逐檔驗證的正本是 `skills/skill-sync/verify-copies.ps1`，不要在 `SKILL.md` 或別的專案另寫一份比對**。要驗就呼叫它（`project-startup`、`project-shutdown` 就是這樣做，靠的是 `-Source`／`-Siblings`／`-Brief` 與結束代碼——改這些介面要連那兩個技能一起改）。它的 `$skip`、`$dests` 與 `SKILL.md` 步驟 1、4 是同一份規則，改一邊要一起改另一邊。它只讀不寫、不問 git，所以「不一致」不能直接讀成「副本落後」
 - **讀 `handoff.md` 先看「更新者 @ 哪台」**：技能副本每台各一份，交接檔描述的永遠是單機狀態，「88/88 全 `OK`」對另一台沒有任何意義
 
 ## 同步層級（本專案初始化至第 3 層級）
