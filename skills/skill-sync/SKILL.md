@@ -1,6 +1,6 @@
 ---
 name: skill-sync
-description: 技能副本同步助手。當使用者說「同步技能」、「同步技能副本」、「技能同步」、「把技能複製到四個 agent」、「更新技能安裝副本」、「技能改完了幫我同步」等任何要把專案裡的技能原始檔覆蓋到 Claude Code／Codex／OpenCode／Antigravity 全域技能目錄的請求時，請一定要使用此技能。本技能會找出專案根目錄 skills/ 底下的全域技能（.agents/skills、.claude/skills 是專案級，不裝全域）、以 frontmatter 的 name 決定安裝名（改名安裝的技能也涵蓋）、先用 git 驗證原始檔可信（防雲端硬碟餵出過期內容）、只用 Copy-Item 從磁碟複製、逐檔 hash 比對證明副本真的一致，並維護一份跨電腦的安裝清單，指出「只有這台沒裝」的技能。
+description: 技能副本同步助手。當使用者說「同步技能」、「同步技能副本」、「技能同步」、「把技能複製到四個 agent」、「更新技能安裝副本」、「技能改完了幫我同步」等任何要把專案裡的技能原始檔覆蓋到 Claude Code／Codex／OpenCode／Antigravity 全域技能目錄的請求時，請一定要使用此技能。本技能會找出專案根目錄 skills/ 底下的全域技能（.agents/skills、.claude/skills 是專案級，不裝全域）、以 frontmatter 的 name 決定安裝名（改名安裝的技能也涵蓋）、先用 git 驗證原始檔可信（防雲端硬碟餵出過期內容）、只用 Copy-Item 從磁碟複製、逐檔 hash 比對證明副本真的一致，並維護一份跨電腦的安裝清單，指出「只有這台沒裝」的技能。使用者說「驗證技能副本」、「技能副本有沒有落後」、「檢查技能副本」時也用此技能，只驗不複製。
 ---
 
 # 技能副本同步助手
@@ -50,7 +50,7 @@ Agent 從 Bash 呼叫 `pwsh -File` 時，腳本開頭要加 `[Console]::OutputEn
 ```powershell
 $src  = (Get-Location).Path
 $sep  = [IO.Path]::DirectorySeparatorChar     # Windows 是 \、macOS 是 /；後面每個步驟都會用到
-$skip = '[\\/](\.git|node_modules|\.venv|venv|site-packages|generated|dist|build|__pycache__)[\\/]'   # 步驟 4、5、6 用
+$skip = '[\\/](\.git|node_modules|\.venv|venv|site-packages|generated|dist|build|__pycache__)[\\/]'   # 步驟 4、5 用；步驟 6 的 verify-copies.ps1 有同一份，改了要一起改
 $rel  = { param($p) $p.Substring($src.Length).TrimStart('\', '/') }
 
 $skillsDir = Join-Path $src 'skills'
@@ -368,70 +368,46 @@ foreach ($p in $plan) {
 
 ## 步驟 6：驗證（逐檔 hash，不可省略）
 
+驗證是一支獨立腳本，跟本 `SKILL.md` 放在同一個資料夾：`verify-copies.ps1`。**不要把比對邏輯抄回這裡或另寫一份**——逐檔比對、排除規則、換行／BOM 分辨的正本就是那支腳本，本技能與其他流程（例如 `project-shutdown` 的收工檢查）都呼叫同一份。
+
 ```powershell
-foreach ($p in $plan) {
-  $sMap = @{}; $tMap = @{}
-  Get-ChildItem $p.Source -Recurse -File -Force | ForEach-Object {
-    $rel = $_.FullName.Substring($p.Source.Length + 1)
-    if ("$sep$rel" -notmatch $skip) { $sMap[$rel] = (Get-FileHash $_.FullName).Hash }
-  }
-  Get-ChildItem $p.Target -Recurse -File -Force | ForEach-Object {
-    $rel = $_.FullName.Substring($p.Target.Length + 1)
-    if ("$sep$rel" -notmatch $skip) { $tMap[$rel] = (Get-FileHash $_.FullName).Hash }
-  }
-  $bad   = @($sMap.Keys | Where-Object { $tMap[$_] -ne $sMap[$_] })
-  $extra = @($tMap.Keys | Where-Object { -not $sMap.ContainsKey($_) })
-  $msg = if ($bad.Count -eq 0 -and $extra.Count -eq 0) { "OK（$($sMap.Count) 檔）" }
-         else { "不一致 內容差異=[$($bad -join ', ')] 副本多出=[$($extra -join ', ')]" }
-  "{0,-14} {1,-24} {2}" -f $p.Tool, $p.Name, $msg
-}
+pwsh -NoProfile -File (Join-Path '<本技能所在資料夾>' 'verify-copies.ps1') -Source $src
 ```
 
-`Get-ChildItem` 兩邊都要加 `-Force`，否則隱藏檔複製了卻不在比對範圍內。**兩邊也都要套 `$skip`**，而且要跟步驟 5 用同一套規則——複製時排除、比對時不排除的話，`__pycache__` 這類衍生物會被算成「副本多出」，每次都誤報。誤報會訓練人忽略警告，那比沒有檢查更危險。
+`<本技能所在資料夾>`＝你讀到這份 `SKILL.md` 的那個資料夾。來源專案本身就有 `skills/skill-sync/verify-copies.ps1` 時（也就是正在同步 `skill-sync` 自己），用專案裡那份。
 
-兩種不一致要分開看：
+它**只讀不寫**：重新掃一次 `skills/`、對四家目錄裡已存在的副本逐檔 hash，不複製、不刪除、不動 git、不更新安裝清單。結束代碼 0＝全部一致，1＝有不一致（那是驗證結果，不是腳本壞掉）。
 
-- **內容差異**：複製失敗、檔案被鎖住，**或只是換行／BOM 不同**——三者的處置完全不同，往下走一步才知道是哪個
+每份副本會落在三種結果之一：
+
+| 輸出 | 意思 |
+|------|------|
+| `OK（N 檔）` | 逐檔 hash 全等 |
+| `📐 僅換行／BOM 差異` | hash 不同，但去 BOM ＋ CRLF→LF 之後相同。**內容其實一樣，不要當成落後**，回報裡單獨列一類 |
+| `⚠️ 不一致` | 底下逐檔列出「真內容差異」「副本缺這個檔」「副本多出」 |
+
+腳本會跳過、並印出來的三種情形：四家都沒裝的技能（沒有副本可比）、`name:` 不能當資料夾名的技能、同名來源（步驟 1 就該停下來處理的那種）。
+
+### 只驗不複製
+
+使用者只想知道「副本有沒有跟上來源」而不要覆蓋時（「驗證技能副本」「技能副本有沒有落後」），**只跑上面這支腳本**，步驟 2、4、5、7 都不做，照它的輸出回報即可。要注意兩件事並講給使用者：
+
+- **它只看得到這台電腦**。別台的副本在各自的家目錄，要在那台跑才知道
+- **「不一致」不等於「副本落後」**。來源被雲端硬碟倒回舊版時長得一模一樣；腳本不問 git，所以看到不一致、決定要同步時，仍要從步驟 2 走完整流程
+
+### 判讀不一致
+
+- **真內容差異**：剛跑完步驟 5 還出現，代表複製失敗或檔案被鎖——重跑步驟 5，還是不行就查是不是有 Agent／編輯器開著那個檔。單獨跑「只驗不複製」時出現，就是來源改了還沒同步（或來源被倒回，見上）
+- **副本缺這個檔**：來源新增的檔案還沒複製過去
 - **副本多出**：原始檔已經**刪掉**的檔案還留在副本裡；若出現一個「跟來源資料夾同名的子資料夾」（例 `claude-draw\08-draw`），那就是踩到步驟 5 的巢狀陷阱。`Copy-Item -Force` 只覆蓋、不刪除，這種殘留要手動 `Remove-Item` 清掉（清之前先念給使用者確認）
+- **僅換行／BOM 差異**，且副本是 CRLF：副本被安裝器寫成 CRLF（如 `npx skills add`），或源檔被 `autocrlf` 改寫。先看步驟 2 的 `.gitattributes` 判斷
 
-### 報出「內容差異」時，先分辨是內容還是表示法
+### 改 `verify-copies.ps1` 之前先看懂的幾件事
 
-**hash 只會說「不同」，不會說「哪裡不同」。**照 hash 的結論當成內容落後去處理，會得出「這些技能落後了」的錯誤結論，並掩蓋真正的根因（`autocrlf`／安裝器改寫）。逐檔再判一次：
-
-```powershell
-function Get-FileFacts($p) {
-  $b   = [IO.File]::ReadAllBytes($p)
-  $bom = ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)
-  $off = if ($bom) { 3 } else { 0 }
-  $s   = [Text.Encoding]::UTF8.GetString($b, $off, $b.Length - $off)    # 用位移，不要切陣列（見下方警告）
-  $n   = [Text.Encoding]::UTF8.GetBytes(($s -replace "`r`n", "`n"))
-  [pscustomobject]@{
-    Bytes    = $b.Length - $off
-    BOM      = $bom
-    CRLF     = ([regex]::Matches($s, "`r`n")).Count
-    NormHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($n)) -replace '-', ''
-  }
-}
-
-foreach ($rel in $bad) {
-  $tp = Join-Path $p.Target $rel
-  if (-not (Test-Path $tp)) { "  {0,-28} 副本缺這個檔（來源新增的）" -f $rel; continue }   # 先擋掉，否則下面丟例外
-  $a = Get-FileFacts (Join-Path $p.Source $rel)
-  $c = Get-FileFacts $tp
-  $v = if ($a.NormHash -eq $c.NormHash) { '僅換行／BOM 差異' } else { '真內容差異' }
-  "  {0,-28} {1}　源:CRLF={2} BOM={3} {4}B ／ 副本:CRLF={5} BOM={6} {7}B" -f
-    $rel, $v, $a.CRLF, $a.BOM, $a.Bytes, $c.CRLF, $c.BOM, $c.Bytes
-}
-```
-
-⚠️ **`$bad` 裡混著「內容不同」與「副本根本沒這個檔」兩種。**`$tMap[$rel]` 對缺檔回傳 `$null`，`-ne` 成立所以它也進 `$bad`——判定沒錯（本來就該複製），但直接餵給 `Get-FileFacts` 會丟兩個 `MethodInvocationException`（`ReadAllBytes` 找不到檔、接著 `GetString` 收到 `$null`）。一批新增檔就是一整螢幕紅字，把真正要看的判定結果淹掉。**誤報與雜訊會訓練人忽略警告，那比沒有檢查更危險**，所以先 `Test-Path` 擋掉並單獨列一行。
-
-判讀與處置：
-
-| 判定 | 意思 | 怎麼做 |
-|------|------|--------|
-| **真內容差異** | 複製失敗或檔案被鎖 | 重跑步驟 5；還是不行就查是不是有 Agent／編輯器開著那個檔 |
-| **僅換行／BOM 差異**，且副本是 CRLF | 副本被安裝器寫成 CRLF（如 `npx skills add`），或源檔被 `autocrlf` 改寫 | 先看步驟 2 的 `.gitattributes` 判斷。**內容其實一樣，不要當成落後**，但要在回報裡單獨列一類，別混進真正的不一致 |
+- **兩邊的 `Get-ChildItem` 都要 `-Force`**，否則隱藏檔複製了卻不在比對範圍內
+- **兩邊都要套 `$skip`，而且跟步驟 5 同一套**——複製時排除、比對時不排除的話，`__pycache__` 這類衍生物會被算成「副本多出」，每次都誤報。誤報會訓練人忽略警告，那比沒有檢查更危險。**腳本裡的 `$skip`、`$dests` 與步驟 1、4 的是同一份規則，改一邊要一起改另一邊**
+- **hash 只會說「不同」，不會說「哪裡不同」**，所以報出差異的檔案一定要再做一次正規化比對。照 hash 的結論直接當成內容落後，會掩蓋真正的根因（`autocrlf`／安裝器改寫）
+- **「副本缺檔」要先擋掉再做正規化比對**。缺檔的 hash 是 `$null`，一樣會被判成「不同」，但直接去讀那個不存在的檔會丟一整螢幕例外，把真正要看的判定淹掉
 
 ⚠️ **去 BOM 用「位移」，不要切陣列。**`$b = if (...) { $b[3..($b.Length-1)] } else { [byte[]]@() }` 看起來對，但 PowerShell 的 `if` 表達式會把空陣列展開成 `$null`，於是「只有 BOM 的空檔」會讓 `GetString` 丟 `Value cannot be null`——連 `[byte[]]` 型別標註都救不了。實測踩過，改用三參數多載就沒有這個邊界。
 
@@ -440,7 +416,7 @@ foreach ($rel in $bad) {
 - **管線／`Out-String`**：會把輸出重新用 CRLF 接起來，量到的是行數不是內容。實測 `git cat-file blob ... | Out-String` 數出過「blob 71 對工作區 20」的荒謬結果
 - **`>` 轉向**（`git show HEAD:<路徑> > $blob` 再 `Get-FileHash`）：`>` 是 `Out-File` 的別名，不是 shell 的位元組轉向——它會**重新編碼並改寫換行**，於是每個檔案都 hash 不符，得到一份假的「真內容差異」清單，然後你會去修一個不存在的落後
 
-上面 `Get-FileFacts` 的寫法直接讀 bytes，所以安全。**要跟 git blob 比就整段換到 Bash**（`git cat-file blob HEAD:<路徑> | md5sum`、`grep -c $'\r'`），不要在 PowerShell 裡想辦法繞。macOS 沒有 `md5sum`，改用 `md5`（或 `shasum -a 256`）。
+腳本裡 `Get-FileFacts` 的寫法直接讀 bytes，所以安全。**要跟 git blob 比就整段換到 Bash**（`git cat-file blob HEAD:<路徑> | md5sum`、`grep -c $'\r'`），不要在 PowerShell 裡想辦法繞。macOS 沒有 `md5sum`，改用 `md5`（或 `shasum -a 256`）。
 
 ## 步驟 7：更新本機安裝清單
 
@@ -507,6 +483,8 @@ if ($manifestDir) {
 - ❌ 用 Write／Edit／`Set-Content` 產生副本內容（鐵則 1）
 - ❌ 跳過步驟 2 直接複製（可能把所有副本一起降版）
 - ❌ 跳過步驟 6 就說「已同步」
+- ❌ 把步驟 6 的比對邏輯另寫一份（寫回本檔、或抄進別的專案的檢查器）——正本只有 `verify-copies.ps1`，要用就呼叫它
+- ❌ 「只驗不複製」時順手複製、刪殘留檔或更新安裝清單（那個模式只讀不寫）
 - ❌ 拿**資料夾名**當安裝名（鐵則 4）
 - ❌ 步驟 1 有「同名來源」時自己挑一份往下跑（例如挑路徑最短的）——一律停下來問使用者哪份是正本
 - ❌ 把 `.agents/skills/`、`.claude/skills/` 的專案級技能裝到全域，或把步驟 1 改回遞迴掃描（步驟 1〈為什麼只收 `skills/`〉）
