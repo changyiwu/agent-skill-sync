@@ -68,7 +68,7 @@ foreach ($d in $dests) {
 4. 逐檔 `Copy-Item` 覆蓋內容，排除 `__pycache__`、`.venv`、`node_modules` 等每台機器自己產生的衍生物
 5. 跑同資料夾的 `verify-copies.ps1` 逐檔 hash 比對（含隱藏檔、套用同一套排除規則），分開回報「內容差異」「副本缺檔」「副本多出的殘留檔」，並把「僅換行／BOM 差異」從真正的落後裡拆出來
 6. 更新這台的安裝清單快照（見〈跨電腦安裝清單〉）
-7. 你有用 chezmoi 管 dotfile 的話，提醒善後：`Copy-Item` 是繞過 chezmoi 直接寫 target，正解是 `chezmoi add --recursive`，不是 `apply`
+7. 源檔這次有改動但還沒 commit／push 的話，提醒你收工前補上
 
 ### 只驗不複製
 

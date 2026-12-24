@@ -9,7 +9,7 @@
 ## 待辦
 
 - [ ] macOS 實測：技能與 `verify-copies.ps1` 只在 Windows 跑過（與 `agent-project-flow` 的待辦是同一件事）
-- [ ] `skills/skill-sync/SKILL.md`（506 行）要不要精簡，等使用者決定；可縮段落的清單在 Obsidian 筆記〈`SKILL.md` 可縮清單〉
+- [ ] 首裝新流程實跑：`SKILL.md` 精簡後，首裝改成「把那一項加進 `$plan` 再跑步驟 5」，只在暫存目錄測過，還沒在真的首裝用過
 
 ## 專案專屬規則
 
@@ -17,9 +17,9 @@
 
 - 本資料夾是技能正本。改動只改這裡，改完在本專案說「同步技能」。四家的安裝副本只能由那個流程用 `Copy-Item` 從磁碟複製，絕不可用 Write／Edit 重建
 - `SKILL.md` 不可存成含 BOM 的 UTF-8，否則 frontmatter 解析失敗、技能觸發不了
-- 技能是在別的專案裡執行的，那時讀不到本檔。執行時要用的知識（CRLF 三條規則、三個 PowerShell 實作坑）正本在 `SKILL.md`，不要搬回本檔，也不要兩邊各存一份
+- 技能是在別的專案裡執行的，那時讀不到本檔。執行時要用的知識（CRLF 三條規則、三個 PowerShell 實作坑）正本在 `SKILL.md`，改腳本才用得到的在 `verify-copies.ps1` 檔頭的 `.NOTES`，不要搬回本檔，也不要兩邊各存一份
 - 逐檔驗證的正本是 `verify-copies.ps1`，不要在 `SKILL.md` 或別的專案另寫一份比對，要驗就呼叫它。`-Source`／`-Siblings`／`-Brief` 與結束代碼是 `project-startup`、`project-shutdown` 在用的介面，要改就連那兩個技能一起改
-- `verify-copies.ps1` 的 `$skip`、`$dests` 與 `SKILL.md` 步驟 1、4 是同一份規則，改一邊要一起改另一邊。它只讀不寫、不問 git，所以「不一致」不能直接讀成「副本落後」
+- `verify-copies.ps1` 的 `$skip`、`$dests` 與 `SKILL.md` 步驟 1、3 是同一份規則，改一邊要一起改另一邊。它只讀不寫、不問 git，所以「不一致」不能直接讀成「副本落後」
 - 步驟 1 只收 `<專案根目錄>/skills/<資料夾>/SKILL.md`，不要改回遞迴掃描。技能放置規則的正本在 `agent-project-flow` 的 `AGENTS.md`（檢查器 `tools/check-skills.py`）；同名來源是放置違規，修來源，不修技能
 - `git update-index --really-refresh` 已評估後撤回，不要加進技能
 

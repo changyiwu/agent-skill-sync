@@ -9,7 +9,7 @@
   只讀不寫：不複製、不刪除、不動 git、不更新安裝清單。
 
   比對規則（排除清單、安裝名取自 frontmatter name、只看已存在的副本）的正本在這裡，
-  SKILL.md 的步驟 1、4、5 沿用同一套——改這裡的 $skip 或 $dests，那邊要一起改。
+  SKILL.md 的步驟 1、3、5 沿用同一套——改這裡的 $skip 或 $dests，那邊要一起改。
 
   結束代碼：0＝全部一致（僅換行／BOM 差異也算 0，但會單獨列出）；1＝有不一致。
 
@@ -28,6 +28,20 @@
 
 .EXAMPLE
   pwsh -NoProfile -File verify-copies.ps1 -Source . -Siblings -Brief
+
+.NOTES
+  改這支腳本之前先看懂：
+  - 兩邊的 Get-ChildItem 都要 -Force，否則隱藏檔複製了卻不在比對範圍內。
+  - 兩邊都要套 $skip，而且跟 SKILL.md 步驟 5 同一套。複製時排除、比對時不排除的話，
+    __pycache__ 這類衍生物每次都會被誤報成「副本多出」，誤報會訓練人忽略警告。
+  - hash 只會說「不同」，不會說「哪裡不同」，所以報出差異的檔案要再做一次正規化比對，
+    才分得出真內容差異與僅換行／BOM 差異。
+  - 「副本缺檔」要先擋掉再做正規化比對。缺檔的 hash 是 $null，直接去讀會丟一整螢幕例外。
+  - 去 BOM 用位移（GetString 的三參數多載），不要切陣列。if 表達式會把空陣列展開成 $null，
+    「只有 BOM 的空檔」會讓 GetString 丟 Value cannot be null。
+  - 內容一律直接讀 bytes，不要經過 PowerShell 的文字層。管線與 Out-String 會用 CRLF 重接，
+    轉向到檔案（Out-File）會重新編碼並改寫換行。要跟 git blob 比就整段換到 Bash
+    （git cat-file blob HEAD:<路徑> | md5sum；macOS 用 md5 或 shasum -a 256）。
 #>
 param(
   [string[]]$Source = @((Get-Location).Path),

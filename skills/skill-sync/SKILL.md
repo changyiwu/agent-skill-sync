@@ -13,11 +13,7 @@ description: 技能副本同步助手。當使用者說「同步技能」、「�
 
 本技能的 PowerShell 在 **Windows 與 macOS 都要能跑**，一律用 **pwsh 7**（macOS：`brew install --cask powershell`），不可退回 Windows PowerShell 5.1。
 
-Windows 新電腦常常只有 5.1，**先跑 `pwsh -v` 確認**。沒有的話，安裝方式要依 CPU 架構挑：
-
-- **ARM64（NVIDIA RTX Spark／Snapdragon，`$env:PROCESSOR_ARCHITECTURE` 為 `ARM64`）不要用 `winget install Microsoft.PowerShell`。**winget 從 7.6 起預設裝 **MSIX**，實測（2026-10-27，RTX Spark N1X）卡在「正在啟動套件安裝」超過 10 分鐘，沒有任何錯誤訊息，也沒有 `msiexec` 或 UAC 視窗在等你按——所以「去找被藏起來的確認視窗」這個直覺在這裡是錯的，等再久都不會動。改用[官方安裝頁](https://learn.microsoft.com/zh-tw/powershell/scripting/install/install-powershell-on-windows)列的 **`win-arm64.msi`**，手動點兩下安裝即可（7.6.6 實測可裝；同一天從 GitHub Releases 抓的 7.6.9 MSI 卻裝不起來，**以官方頁列的版本為準，不要直接抓 Releases 的最新版**）
-- 官方頁註明 **7.7 起不再提供 MSI**，屆時上面這條路會消失，要改試 ZIP 版（解壓縮後直接執行 `pwsh.exe`，不需要系統管理員權限）
-- 裝好驗證：`& "$env:ProgramFiles\PowerShell\7\pwsh.exe" -NoProfile -Command '[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture'` 要印出 `Arm64`。印出 `X64` 代表裝到 x64 版、正在模擬器裡跑，功能沒問題，但慢
+Windows 新電腦常常只有 5.1，**先跑 `pwsh -v` 確認**，沒有就先裝。**ARM64（`$env:PROCESSOR_ARCHITECTURE` 為 `ARM64`）不要用 `winget install Microsoft.PowerShell`**：它會卡在「正在啟動套件安裝」不動，也沒有任何視窗在等你按。改用[官方安裝頁](https://learn.microsoft.com/zh-tw/powershell/scripting/install/install-powershell-on-windows)列的 `win-arm64.msi`，版本以官方頁列的為準。
 
 Agent 從 Bash 呼叫 `pwsh -File` 時，腳本開頭要加 `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)`，不然中文輸出會變成亂碼。真正麻煩的是**數字照樣看得懂、中文標籤卻讀不出來**，這時很容易把「哪個數字對應哪個判定」看錯。
 
@@ -36,10 +32,7 @@ Agent 從 Bash 呼叫 `pwsh -File` 時，腳本開頭要加 `[Console]::OutputEn
 3. **同步後一定要驗**。沒跑逐檔 hash 比對就回報「已同步」，等於沒同步。
 4. **安裝名取自 `SKILL.md` 的 `name:`，不是資料夾名**。兩者不同的技能（改名安裝）若照資料夾名同步，會在目標目錄旁邊生出一份沒人載入的孤兒副本，而真正被載入的那份繼續留在舊版——比不同步更難發現。
 
-   **這是四家工具的硬性要求，不是本技能的偏好**：安裝後的資料夾名必須與 frontmatter `name` 一致。OpenCode 明文規定 `name` 要與所在資料夾同名（1–64 字元、小寫英數與連字號）；Claude Code 拿資料夾名當 `/指令` 名稱；Antigravity 的 `name` 選填、未填時**預設用資料夾名**；Codex 兩欄都必填。照來源資料夾名安裝，會裝出 `~/.claude/skills/02-github/` 裡面寫 `name: github` 這種自相矛盾的組合——OpenCode 直接不收，Claude 的指令會變成 `/02-github`。
-   用 `name:` 決定安裝名，產生的結果剛好就是「安裝後資料夾名 == `name`」，正是四家都要的狀態。
-
-   **來源資料夾是 repo 給人看的組織方式，`name` 才是 agent 認的身分**——兩者服務不同目的，不該合併。實測（2026-08-02，`我的雲端硬碟/agents/`）：57 個 `SKILL.md` 裡有 **36 個**資料夾名 ≠ `name`，多數是懶人包的編號資料夾（`02-github` → `github`／`claude-github`），少數是 `<專案>/skill/` 這種泛用資料夾名。改用資料夾名會一次弄壞這 36 個。
+   **這是四家工具的硬性要求，不是本技能的偏好**：安裝後的資料夾名必須與 frontmatter `name` 一致（不一致的話 OpenCode 直接不收，Claude Code 的指令會變成 `/<資料夾名>`）。來源資料夾是 repo 給人看的組織方式，`name` 才是 agent 認的身分，所以來源這邊兩者不同是允許的。
 
    > 官方依據：[Claude Code Skills](https://code.claude.com/docs/en/skills)、[Codex Build skills](https://learn.chatgpt.com/docs/build-skills.md)、[OpenCode Agent Skills](https://opencode.ai/docs/skills/)、[Antigravity Skills](https://antigravity.google/docs/skills)
 
@@ -93,7 +86,7 @@ if (-not $dupes) { "✅ 沒有同名來源" }
 
 ### 為什麼只收 `skills/`：技能放置規則
 
-技能放哪裡，依「裝不裝全域」決定（規則正本在 `agent-project-flow` 專案 `AGENTS.md`〈工作約定〉，那邊另有檢查器 `tools/check-skills.py`）：
+技能放哪裡，依「裝不裝全域」決定（規則正本在 `agent-project-flow` 專案 `AGENTS.md`〈專案專屬規則〉的「依賴與技能放置的政策」，那邊另有檢查器 `tools/check-skills.py`）：
 
 | 位置 | 身分 | 本技能怎麼處理 |
 |------|------|----------------|
@@ -102,7 +95,7 @@ if (-not $dupes) { "✅ 沒有同名來源" }
 | `.claude/skills/<名>/SKILL.md` | 專案級技能給 Claude Code 的**入口檔**（只有同 `name`／`description`，內文叫 agent 去讀 `.agents/skills/<名>/SKILL.md`） | 只列出來，**不裝全域** |
 | 其他位置（根目錄 `SKILL.md`、`skills/` 更深一層、`<專案>/skill/`…） | 放置違規 | 不收。根目錄的 `SKILL.md` 多半是整包介紹，不是技能 |
 
-**理由：位置本身就是「要不要裝全域」的宣告，不必再猜。**舊版遞迴掃整個專案，於是 `.claude/skills/` 的入口檔會跟正本同名、搶同一個全域目錄（見下方〈同名來源〉），而 `.agents/skills/` 的專案級正本會被當成全域技能裝出去——裝出去後到處都能觸發，違反「專案級」的本意。只掃 `skills/` 一層，兩個問題都從源頭消失。
+**理由：位置本身就是「要不要裝全域」的宣告，不必再猜。**遞迴掃整個專案的話，`.claude/skills/` 的入口檔會跟正本同名、搶同一個全域目錄，`.agents/skills/` 的專案級正本會被當成全域技能裝出去。只掃 `skills/` 一層，兩個問題都從源頭消失。
 
 兩個設計要點，改動前先看懂：
 
@@ -111,7 +104,7 @@ if (-not $dupes) { "✅ 沒有同名來源" }
 
 **`$skip` 不是可有可無**。技能資料夾裡會長出每台機器自己產生的衍生物（`__pycache__/`、`.venv/`、安裝器產生的 `generated/`），複製與比對時不排除，等於拿垃圾覆蓋、而且步驟 6 永遠報不一致。
 
-⚠️ **`$skip` 一定要比對「相對路徑」（`.Substring(<來源>.Length)`），不能比對 `FullName`。**這條在步驟 4（首裝）、5、6 都成立。拿 `FullName` 去比的話，一個放在 `D:\build\my-skills\` 的專案，每個檔案的完整路徑都會命中 `\build\` 而被排除——後果是**什麼都沒複製、比對也是 0 檔，而且不報錯**（實測驗證過）。失敗方式是「什麼都沒發生」，比複製錯還難發現。
+⚠️ **`$skip` 一定要比對「相對路徑」（`.Substring(<來源>.Length)`），不能比對 `FullName`。**這條在步驟 5、6 都成立。拿 `FullName` 去比的話，一個放在 `D:\build\my-skills\` 的專案，每個檔案的完整路徑都會命中 `\build\` 而被排除——後果是**什麼都沒複製、比對也是 0 檔，而且不報錯**（實測驗證過）。失敗方式是「什麼都沒發生」，比複製錯還難發現。
 
 把 `Folder → InstallName` 對照念給使用者確認，再往下走。有 `Valid` 為 `False` 的（`name:` 有空白或中文，不能當資料夾名）→ **停下來**問使用者那一項該裝成什麼名字，或是否根本不該全域安裝。
 
@@ -121,7 +114,7 @@ if (-not $dupes) { "✅ 沒有同名來源" }
 
 **在現行放置規則下，同名來源本身就代表放置違規**——一個全域技能只該有一份正本。步驟 1 只掃 `skills/` 一層，所以還會撞名的只剩：`skills/` 底下兩個資料夾宣告同一個 `name:`（典型是改名時舊資料夾沒刪，例如 `skills/08-draw` 與 `skills/draw` 都寫 `name: draw`）。停下來之前，若這台有 `agent-project-flow` 專案（維護用，選用；沒有就跳過），先在那裡跑 `python tools/check-skills.py`，它會一併找出步驟 1 看不到的情形（跨 repo 撞名 A2、全域技能多放了 `.claude/skills/` 入口 A5、專案級技能被裝到全域 B8）。**正解是修來源的放置，不是在這裡挑一份同步**。
 
-為什麼一定要擋：同名會讓步驟 4 對同一個全域目錄排兩次複製，後排的那份會把先排的 `SKILL.md` 蓋掉。步驟 6 雖然會報不一致，但兩筆計畫各自拿自己的來源比，一筆報 `SKILL.md` 內容差異、另一筆報一堆「副本多出」，看起來像兩個不相干的問題，很難看出根因是同名。（舊版遞迴掃描時代的實例：`media-youtube-publish` 的 `youtube-long`、`youtube-shorts` 當時正本在 `skills/`、另有 `.claude/skills/` 入口，入口把全域副本蓋成只剩「去讀正本」一句話。這兩個現在已改成 `.agents/skills/` 專案級，步驟 1 不會再收它們。）
+為什麼一定要擋：同名會讓步驟 4 對同一個全域目錄排兩次複製，後排的那份會把先排的 `SKILL.md` 蓋掉。步驟 6 雖然會報不一致，但兩筆計畫各自拿自己的來源比，一筆報 `SKILL.md` 內容差異、另一筆報一堆「副本多出」，看起來像兩個不相干的問題，很難看出根因是同名。
 
 若使用者決定這次先照某一份同步、來源晚點再修，把其他同名來源從 `$skills` 剔掉再往下走：
 
@@ -130,7 +123,7 @@ $keep   = '<使用者指定的 Folder>'
 $skills = @($skills | Where-Object { $_.InstallName -ne '<同名的 InstallName>' -or $_.Folder -eq $keep })
 ```
 
-⚠️ **不要為了「找到更多技能」把掃描改回遞迴、或把 `.agents/skills/`、`.claude/skills/` 加回來源。**放在那裡的是專案級技能，刻意不裝全域；以前「有些專案真的把全域正本放在 `.agents`／`.claude`」的情況已依放置規則全數搬進 `skills/`。哪天又看到全域技能放在那兩處，那是放置違規，修來源（搬進 `skills/`），不要放寬本技能。
+⚠️ **不要為了「找到更多技能」把掃描改回遞迴、或把 `.agents/skills/`、`.claude/skills/` 加回來源。**放在那裡的是專案級技能，刻意不裝全域。哪天看到全域技能放在那兩處，那是放置違規，修來源（搬進 `skills/`），不要放寬本技能。
 
 有子技能或範本資料夾（例如 `templates/`）不用另外處理——步驟 5 是整個資料夾遞迴複製。
 
@@ -150,15 +143,15 @@ git diff HEAD --stat                                     # 有未提交改動時
 
 > `'@{u}'` 在 PowerShell **一定要單引號包起來**，裸的 `@{` 會被當成 hashtable 語法、直接噴解析錯誤。
 
-⚠️ **一定要檢查指令本身有沒有成功——`0` 不等於乾淨。**git 失敗時 `git status --porcelain` 一行都不輸出，計數就是 `0`，跟「真的乾淨」在畫面上**一模一樣**；同一個原因會讓 `rev-list` 一起失效，於是整個步驟 2 從「守門」變成「蓋章放行」，而且**看起來完全正常**。這是階段十二那類「檢查看起來有效、實際失效」的第四個實例。
+⚠️ **一定要檢查指令本身有沒有成功——`0` 不等於乾淨。**git 失敗時 `git status --porcelain` 一行都不輸出，計數就是 `0`，跟「真的乾淨」在畫面上**一模一樣**；`rev-list` 也會一起失效，整個步驟 2 就從「守門」變成「蓋章放行」。
 
 實測踩過的成因是 **dubious ownership**：`.git` 屬於另一個帳號（例如 Codex sandbox 建立的），git 直接拒絕操作該 repo。處置分平台：Windows 用 `takeown /R /D Y <repo 路徑>`（非管理員即可）把擁有權收回來，macOS 用 `sudo chown -R "$(whoami)" <repo 路徑>`；兩邊都可退一步用 `git config --global --add safe.directory '<repo 路徑>'`。**修好再回來重跑步驟 2，不要跳過**。
 
-⚠️ **`2>&1` 之後一定要濾掉 `^warning:` 行。**`autocrlf=true` 的 repo，每個 CRLF 工作區檔案都會噴一行 `warning: in the working copy of ...`。不濾的話它們會被算進「未提交檔數」，讓一個乾淨的 repo 看起來有幾十個改動，然後你會停下來查一個不存在的問題。
+⚠️ **`2>&1` 之後一定要濾掉 `^warning:` 行。**`autocrlf=true` 的 repo，每個 CRLF 工作區檔案都會噴一行 `warning: in the working copy of ...`，不濾會被算進「未提交檔數」，讓乾淨的 repo 看起來有幾十個改動。
 
-⚠️ **`git fetch` 不可省略。**`@{u}` 是**本機記錄的**遠端 ref，不 fetch 就是上次 fetch 那一刻的舊快照——於是判讀表裡「落後 > 0 就停下來」這道**唯一的硬關卡永遠不會亮**，而它正是鐵則 2 的執行機制。跨電腦專案裡「別台推了新版、這台還沒 pull」是常態，不是例外。
+⚠️ **`git fetch` 不可省略。**`@{u}` 是**本機記錄的**遠端 ref，不 fetch 就是上次 fetch 那一刻的舊快照，判讀表裡「落後 > 0 就停下來」這道關卡永遠不會亮，而它正是鐵則 2 的執行機制。
 
-`fetch` **不違反「本技能不動 git」**：它只更新 remote-tracking ref，不碰工作區、不碰 HEAD、不改任何檔案。真正禁止的是 `pull`／`commit`／`push`。fetch 失敗（離線、沒有遠端）不是錯誤，往下跑即可，但**回報時要註明「比的是上次 fetch 的狀態，可能看不出落後」**。
+`fetch` **不違反「本技能不動 git」**：它只更新 remote-tracking ref，不碰工作區與 HEAD。fetch 失敗（離線、沒有遠端）不是錯誤，往下跑即可，但**回報時要註明「比的是上次 fetch 的狀態，可能看不出落後」**。
 
 輸出是 `<領先>	<落後>`（tab 分隔）。判讀：
 
@@ -185,24 +178,20 @@ Test-Path (Join-Path $src '.gitattributes')
 
 ## 步驟 3：偵測目標目錄
 
-| 工具 | 全域技能目錄 |
-|------|-------------|
-| Claude Code | `~/.claude/skills/` |
-| Codex | `~/.agents/skills/` |
-| OpenCode | `~/.config/opencode/skills/` |
-| Antigravity | `~/.gemini/config/skills/` |
+```powershell
+$dests = [ordered]@{                                   # verify-copies.ps1 有同一份，改了要一起改
+  'Claude Code' = Join-Path $HOME '.claude' 'skills'
+  'Codex'       = Join-Path $HOME '.agents' 'skills'
+  'OpenCode'    = Join-Path $HOME '.config' 'opencode' 'skills'
+  'Antigravity' = Join-Path $HOME '.gemini' 'config' 'skills'
+}
+```
 
 **目錄不存在＝這台沒裝那個工具**，略過即可，不要建目錄、不要當成錯誤。
 
 ## 步驟 4：規劃同步矩陣（只覆蓋已存在的副本）
 
 ```powershell
-$dests = [ordered]@{
-  'Claude Code' = Join-Path $HOME '.claude' 'skills'
-  'Codex'       = Join-Path $HOME '.agents' 'skills'
-  'OpenCode'    = Join-Path $HOME '.config' 'opencode' 'skills'
-  'Antigravity' = Join-Path $HOME '.gemini' 'config' 'skills'
-}
 $plan = foreach ($s in $skills) {
   foreach ($d in $dests.GetEnumerator()) {
     if (-not (Test-Path $d.Value)) { continue }
@@ -241,6 +230,7 @@ if ($manifestDir) {
 
 # 每台的資料有多舊？別台清單只有「別台自己跑同步」時才會更新
 foreach ($pm in $peers) {
+  # 不要改用 TryParseExact：PowerShell 綁不上它的多載，每一台都會丟例外，全部被標成舊資料
   try { $d = [datetime]::ParseExact($pm.updated, 'yyyy-MM-dd HH:mm',
               [Globalization.CultureInfo]::InvariantCulture) }
   catch { $d = $null }
@@ -305,43 +295,29 @@ foreach ($s in $skills) {
 
 ### 為什麼「都沒裝」需要這道反向指標
 
-「來源有、四家都沒裝」這個結論是**拿安裝名去目錄裡找**得到的，所以它同時涵蓋兩種完全不同的狀況，而且畫面上一模一樣：真的沒裝，以及**其實裝了、只是叫別的名字**。後者的典型成因是來源改了 frontmatter 的 `name:`——步驟 4 從此再也對不到那個副本，於是**新名字被歸進「都沒裝」（看起來是刻意不裝，沒人會去補），舊名字的副本繼續留著、繼續被 agent 載入、而且永遠不再更新**。比單純落後更難發現，因為兩邊都沒有任何警告。
+「四家都沒裝」是**拿安裝名去目錄裡找**得到的結論，所以**其實裝了、只是叫別的名字**的副本（典型是來源改了 `name:`）也會被歸進「都沒裝」：新名字沒人去補，舊名副本繼續被 agent 載入、永遠不再更新。三個訊號各抓一種情形：
 
-⚠️ **主訊號一定要是「去掉 `name:` 那行的內容 hash」，不能只比名字或整檔 hash。**改名情境下，副本資料夾名、副本的 `name:`、整檔 hash **三個全都對不上**——只用它們的話，這道檢查對最常見的病例剛好失明。去掉 `name:` 行之後，「純改名」的來源與舊副本會 100% 對上。
+- `內容相同（不計 name 行）`：來源純改名。**這是主訊號，一定要去掉 `name:` 行再 hash**，因為改名之後資料夾名、`name:`、整檔 hash 三個全都對不上
+- `＝來源資料夾名`：以前照資料夾名裝的孤兒（鐵則 4）
+- `frontmatter name 相同`：副本資料夾被改名、內部 `name:` 還是對的
 
-另外兩個訊號涵蓋別的情境，一起列著不衝突：**`＝來源資料夾名`** 抓「以前照資料夾名裝的孤兒」（鐵則 4 那種），**`frontmatter name 相同`** 抓「副本資料夾被改名、內部 `name:` 還是對的」。
+`Get-BodyHash` 的 `-join "`n"` 等於做了換行正規化，這裡是刻意的：這裡在「認人」，步驟 6 在「驗副本是否等於源檔」所以刻意不正規化，不要把兩邊改成一樣。
 
-⚠️ **`Get-BodyHash` 用 `-join "`n"` 等於做了換行正規化，這裡是刻意的，跟步驟 6 不衝突。**兩者的目的相反：步驟 6 是**驗證副本是否等於源檔**，正規化會讓它對「副本被安裝器改寫」失明，所以刻意不做；這裡是**認人**，要在源檔與副本已經不同（改名、甚至換行被改寫）的前提下判斷「這兩份是不是同一個技能」，不正規化反而認不出來。改動任一邊之前先想清楚自己在回答哪個問題。
+**三個訊號都是提示，不是判決**（共用範本的技能可能誤中）。確認是同一技能後，正解是刪掉舊名副本、再用新名裝一次；**刪除前先念給使用者確認，不要自動刪**。已知死角：來源同時改了 `name:` 又大改內容，三個訊號全失效。
 
-**三個訊號都是提示，不是判決。**列出理由就是要讓人自己判——尤其兩個技能若共用範本，`＝來源資料夾名` 這種弱訊號可能誤中。確認確實是同一技能後的正解是**刪掉舊名副本、再用新名裝一次**；刪除前一定要先念給使用者確認（同步驟 6 的殘留檔處置）。**不要自動刪**。
-
-已知抓不到的情境：**來源同時改了 `name:` 又大改內容**——三個訊號全失效，那份舊副本仍會靜靜留著。這是這道檢查的邊界，不是 bug。
-
-⚠️ **別台清單的新舊要講出來，不能只講內容。**清單只有「那台自己跑同步」時才更新，所以一台三個月沒跑同步的電腦，讀到的是三個月前的樣子。不標示時間的話，「別台都沒裝」跟「別台的資料太舊、看不出裝了沒」會長得一模一樣——而後者不該被當成「可以放心不裝」的依據。
-
-`updated` 是**那台電腦自己的時鐘**寫的，時區或系統時間不對會讓天數失真；當成粗略提示看，不要拿來做精確判斷。
-
-⚠️ **日期解析用 `try/catch` ＋ `ParseExact`，不要用 `TryParseExact`。**PowerShell 綁不上它的 5 參數多載（`[ref]$d` 需要 `$d` 已具型別），會對**每一台**都丟 `MethodException`；而 catch 不到的例外會讓 `$age` 全部變 `$null`、**所有電腦一律被標成「時間格式無法解讀」＋`(舊資料)`**——連 3 天前的新資料也一樣。這種「安全方向的誤報」最難發現，因為畫面上看起來只是比較保守。實測踩過。
+⚠️ **別台清單的新舊要講出來，不能只講內容。**清單只有「那台自己跑同步」時才更新；不標示時間的話，「別台都沒裝」跟「別台的資料太舊、看不出裝了沒」會長得一模一樣。`updated` 是那台電腦自己的時鐘寫的，當成粗略提示看。
 
 `$manifestDir` 找不到（沒有任何電腦寫過清單）→ 不是錯誤，全部歸到「都沒裝」，並在回報時說明「這台是第一台建立清單的電腦」。
 
-⚠️ **清單只記「有沒有裝」，不記版本或 hash。**版本的唯一權威是 git 上的來源；若清單也記版本，就會多出一個會過期的事實來源，變成階段七剛根治的那種病。「別台比較新」這種判斷一律回去問來源，不要問別台。
-
-兩類都要**列出來問**使用者，不要自己決定要不要裝。使用者說要，才建目錄再複製：
+兩類都要**列出來問**使用者，不要自己決定要不要裝。使用者說要，就把那一項加進 `$plan`，交給步驟 5 複製（技能資料夾由步驟 5 建）：
 
 ```powershell
-$s = '<來源絕對路徑>'
-$t = Join-Path $dests['Claude Code'] '<安裝名>'
-Get-ChildItem $s -Recurse -File -Force | ForEach-Object {      # 跟步驟 5 同一套寫法
-  $rel = $_.FullName.Substring($s.Length + 1)
-  if ("$sep$rel" -match $skip) { return }
-  $dst = Join-Path $t $rel
-  New-Item -ItemType Directory (Split-Path $dst -Parent) -Force | Out-Null
-  Copy-Item -LiteralPath $_.FullName -Destination $dst -Force
+$tool = 'Claude Code'                                  # 要裝到哪一家；那一家的目錄不存在就不要裝
+$s    = $skills | Where-Object { $_.InstallName -eq '<安裝名>' }
+$plan = @($plan | Where-Object { $_ }) + [pscustomobject]@{
+  Tool = $tool; Name = $s.InstallName; Source = $s.Path; Target = (Join-Path $dests[$tool] $s.InstallName)
 }
 ```
-
-首裝也要用逐檔迴圈，**不要圖方便寫成一行 `Copy-Item "<來源>\*" -Recurse`**——那個寫法表達不了巢狀排除，會把 `__pycache__` 這類衍生物一起裝進去（理由同步驟 5）。
 
 ## 步驟 5：複製
 
@@ -349,7 +325,7 @@ Get-ChildItem $s -Recurse -File -Force | ForEach-Object {      # 跟步驟 5 同
 foreach ($p in $plan) {
   Get-ChildItem $p.Source -Recurse -File -Force | ForEach-Object {
     $rel = $_.FullName.Substring($p.Source.Length + 1)
-    if ("$sep$rel" -match $skip) { return }                  # 沿用步驟 1 的排除規則
+    if ("$sep$rel" -match $skip) { return }                  # 比對相對路徑，理由見步驟 1
     $dst = Join-Path $p.Target $rel
     New-Item -ItemType Directory (Split-Path $dst -Parent) -Force | Out-Null
     Copy-Item -LiteralPath $_.FullName -Destination $dst -Force
@@ -364,11 +340,9 @@ foreach ($p in $plan) {
 
 逐檔複製兩個坑都沒有，而且仍然是 `Copy-Item` 從磁碟複製，鐵則 1 不受影響。`-Force` 讓隱藏檔也複製得到。
 
-⚠️ **`$skip` 一定要比對「相對路徑」，不能比對 `FullName`。**拿 `FullName` 去比的話，一個放在 `D:\build\my-skill\` 的專案會因為路徑裡有 `\build\` 而整包被排除——失敗方式是「什麼都沒複製，但也沒報錯」，比複製錯還難發現。
-
 ## 步驟 6：驗證（逐檔 hash，不可省略）
 
-驗證是一支獨立腳本，跟本 `SKILL.md` 放在同一個資料夾：`verify-copies.ps1`。**不要把比對邏輯抄回這裡或另寫一份**——逐檔比對、排除規則、換行／BOM 分辨的正本就是那支腳本，本技能與其他流程（`project-startup` 的開工檢查、`project-shutdown` 的收工檢查）都呼叫同一份。**別的流程靠 `-Source`／`-Siblings`／`-Brief` 這三個參數與結束代碼呼叫它，改名或改語意前先去改那兩個技能**。
+驗證是一支獨立腳本，跟本 `SKILL.md` 放在同一個資料夾：`verify-copies.ps1`。**不要把比對邏輯抄回這裡或另寫一份**——逐檔比對、排除規則、換行／BOM 分辨的正本就是那支腳本，本技能與其他流程（`project-startup` 的開工檢查、`project-shutdown` 的收工檢查）都呼叫同一份。**別的流程靠 `-Source`／`-Siblings`／`-Brief` 這三個參數與結束代碼呼叫它，改名或改語意前先去改那兩個技能**。要改腳本本身，先讀它檔頭的 `.NOTES`。
 
 ```powershell
 pwsh -NoProfile -File (Join-Path '<本技能所在資料夾>' 'verify-copies.ps1') -Source $src
@@ -390,7 +364,7 @@ pwsh -NoProfile -File (Join-Path '<本技能所在資料夾>' 'verify-copies.ps1
 
 ### 只驗不複製
 
-使用者只想知道「副本有沒有跟上來源」而不要覆蓋時（「驗證技能副本」「技能副本有沒有落後」），**只跑上面這支腳本**，步驟 2、4、5、7 都不做，照它的輸出回報即可。要注意兩件事並講給使用者：
+使用者只想知道「副本有沒有跟上來源」而不要覆蓋時（「驗證技能副本」「技能副本有沒有落後」），**只跑上面這支腳本**，步驟 2、4、5、7 都不做，照它的輸出回報即可。要注意三件事並講給使用者：
 
 - **它只看得到這台電腦**。別台的副本在各自的家目錄，要在那台跑才知道
 - **預設只驗當前專案**。全域技能通常來自好幾個專案；要知道「這台有哪些副本沒跟上」（換電腦後最常見的情況），加 `-Siblings` 連同層專案一起驗，再加 `-Brief` 只印不一致的項目——`project-startup` 每次開工跑的就是 `-Source . -Siblings -Brief`
@@ -401,23 +375,8 @@ pwsh -NoProfile -File (Join-Path '<本技能所在資料夾>' 'verify-copies.ps1
 - **真內容差異**：剛跑完步驟 5 還出現，代表複製失敗或檔案被鎖——重跑步驟 5，還是不行就查是不是有 Agent／編輯器開著那個檔。單獨跑「只驗不複製」時出現，就是來源改了還沒同步（或來源被倒回，見上）
 - **副本缺這個檔**：來源新增的檔案還沒複製過去
 - **副本多出**：原始檔已經**刪掉**的檔案還留在副本裡；若出現一個「跟來源資料夾同名的子資料夾」（例 `claude-draw\08-draw`），那就是踩到步驟 5 的巢狀陷阱。`Copy-Item -Force` 只覆蓋、不刪除，這種殘留要手動 `Remove-Item` 清掉（清之前先念給使用者確認）
-- **僅換行／BOM 差異**，且副本是 CRLF：副本被安裝器寫成 CRLF（如 `npx skills add`），或源檔被 `autocrlf` 改寫。先看步驟 2 的 `.gitattributes` 判斷
-
-### 改 `verify-copies.ps1` 之前先看懂的幾件事
-
-- **兩邊的 `Get-ChildItem` 都要 `-Force`**，否則隱藏檔複製了卻不在比對範圍內
-- **兩邊都要套 `$skip`，而且跟步驟 5 同一套**——複製時排除、比對時不排除的話，`__pycache__` 這類衍生物會被算成「副本多出」，每次都誤報。誤報會訓練人忽略警告，那比沒有檢查更危險。**腳本裡的 `$skip`、`$dests` 與步驟 1、4 的是同一份規則，改一邊要一起改另一邊**
-- **hash 只會說「不同」，不會說「哪裡不同」**，所以報出差異的檔案一定要再做一次正規化比對。照 hash 的結論直接當成內容落後，會掩蓋真正的根因（`autocrlf`／安裝器改寫）
-- **「副本缺檔」要先擋掉再做正規化比對**。缺檔的 hash 是 `$null`，一樣會被判成「不同」，但直接去讀那個不存在的檔會丟一整螢幕例外，把真正要看的判定淹掉
-
-⚠️ **去 BOM 用「位移」，不要切陣列。**`$b = if (...) { $b[3..($b.Length-1)] } else { [byte[]]@() }` 看起來對，但 PowerShell 的 `if` 表達式會把空陣列展開成 `$null`，於是「只有 BOM 的空檔」會讓 `GetString` 丟 `Value cannot be null`——連 `[byte[]]` 型別標註都救不了。實測踩過，改用三參數多載就沒有這個邊界。
-
-⚠️ **要拿 git 的內容來比，整條路徑都不能經過 PowerShell 的文字層——管線與 `>` 轉向都會改寫換行。**兩個都踩過：
-
-- **管線／`Out-String`**：會把輸出重新用 CRLF 接起來，量到的是行數不是內容。實測 `git cat-file blob ... | Out-String` 數出過「blob 71 對工作區 20」的荒謬結果
-- **`>` 轉向**（`git show HEAD:<路徑> > $blob` 再 `Get-FileHash`）：`>` 是 `Out-File` 的別名，不是 shell 的位元組轉向——它會**重新編碼並改寫換行**，於是每個檔案都 hash 不符，得到一份假的「真內容差異」清單，然後你會去修一個不存在的落後
-
-腳本裡 `Get-FileFacts` 的寫法直接讀 bytes，所以安全。**要跟 git blob 比就整段換到 Bash**（`git cat-file blob HEAD:<路徑> | md5sum`、`grep -c $'\r'`），不要在 PowerShell 裡想辦法繞。macOS 沒有 `md5sum`，改用 `md5`（或 `shasum -a 256`）。
+- **僅換行／BOM 差異**：副本被安裝器寫成 CRLF（如 `npx skills add`），或源檔被 `autocrlf` 改寫，判斷方式見步驟 2 的 CRLF 警告
+- 要拿 git 裡的內容來比（分辨是來源被倒回還是副本落後），**整段換到 Bash**：`git cat-file blob HEAD:<路徑> | md5sum`（macOS 用 `md5` 或 `shasum -a 256`）。PowerShell 的管線與 `>` 轉向都會改寫換行，比出來是假的差異
 
 ## 步驟 7：更新本機安裝清單
 
@@ -445,11 +404,7 @@ if ($manifestDir) {
 }
 ```
 
-三個要點：
-
-- **快照的是四個目錄的全部內容，不只這次同步的技能。**所以不管在哪個專案跑，寫出來的都是這台的機器全貌；別台只要讀到任何一份，就知道你這台裝了什麼。
-- **一台一個檔，檔名就是電腦名。**各台只寫自己那份，永遠不會互相覆蓋，也不需要合併。
-- **清單放在專案的「上層共用資料夾」，不在任何 repo 裡**（步驟 4 是往上找 `.skill-install/`）。理由是它必須帶真實電腦名才有用，而那些技能 repo 多半是公開的。跨機同步靠雲端硬碟，跟 `handoff.md` 同一套做法。第一次要手動建：`New-Item -ItemType Directory '<專案的上層資料夾>\.skill-install'`。
+快照的是四個目錄的**全部內容**，不只這次同步的技能，所以在哪個專案跑，寫出來的都是這台的機器全貌。一台一個檔、檔名就是電腦名，各台不會互相覆蓋。清單放在專案的「上層共用資料夾」、不在任何 repo 裡（它帶真實電腦名，而技能 repo 多半公開），靠雲端硬碟跨機同步。第一次要手動建：`New-Item -ItemType Directory (Join-Path '<專案的上層資料夾>' '.skill-install')`。
 
 ⚠️ 用 `[IO.File]::WriteAllText(..., UTF8Encoding($false))` **明確指定無 BOM**，不要依賴 `Set-Content -Encoding UTF8` 的預設值——那個預設各版本不同（5.1 加 BOM、pwsh 7 不加），依賴它等於讓輸出隨執行環境漂移。
 
@@ -476,31 +431,30 @@ if ($manifestDir) {
 
 ## 步驟 9：善後提醒
 
-- 有用 **chezmoi** 管 dotfile 的話：`Copy-Item` 是**繞過 chezmoi 直接寫 target**，所以同步完 `chezmoi status` 第一欄**必然**出現這些技能。這是正常的，正解是 `chezmoi add --recursive` 收進來源再 commit + push，**不是 `apply`**（那會拿舊的 source 蓋掉剛同步好的新版）
 - 源檔這次有改動但還沒 commit／push 的話，提醒使用者收工前補上
 
 ## 不該做的事
 
-- ❌ 用 Write／Edit／`Set-Content` 產生副本內容（鐵則 1）
-- ❌ 跳過步驟 2 直接複製（可能把所有副本一起降版）
+- ❌ 用 Write／Edit／`Set-Content` 產生副本內容
+- ❌ 跳過步驟 2 直接複製
 - ❌ 跳過步驟 6 就說「已同步」
-- ❌ 把步驟 6 的比對邏輯另寫一份（寫回本檔、或抄進別的專案的檢查器）——正本只有 `verify-copies.ps1`，要用就呼叫它
-- ❌ 「只驗不複製」時順手複製、刪殘留檔或更新安裝清單（那個模式只讀不寫）
-- ❌ 拿**資料夾名**當安裝名（鐵則 4）
-- ❌ 步驟 1 有「同名來源」時自己挑一份往下跑（例如挑路徑最短的）——一律停下來問使用者哪份是正本
-- ❌ 把 `.agents/skills/`、`.claude/skills/` 的專案級技能裝到全域，或把步驟 1 改回遞迴掃描（步驟 1〈為什麼只收 `skills/`〉）
-- ❌ 把來源有、但四家都沒裝的技能自動補裝（步驟 4）——**包括「別台有裝」的那些**，那只是提示，不是授權
-- ❌ 自動刪掉「🔀 安裝名對不上」列出的舊副本（步驟 4）——三個訊號是提示不是判決，刪除一律先問
+- ❌ 把步驟 6 的比對邏輯另寫一份，正本只有 `verify-copies.ps1`
+- ❌ 「只驗不複製」時順手複製、刪殘留檔或更新安裝清單
+- ❌ 拿**資料夾名**當安裝名
+- ❌ 步驟 1 有「同名來源」時自己挑一份往下跑
+- ❌ 把 `.agents/skills/`、`.claude/skills/` 的專案級技能裝到全域，或把步驟 1 改回遞迴掃描
+- ❌ 把來源有、但四家都沒裝的技能自動補裝。「別台有裝」只是提示，不是授權
+- ❌ 自動刪掉「🔀 安裝名對不上」列出的舊副本
 - ❌ 拿別台的安裝清單當**版本**依據（清單只記有沒有裝，版本一律問 git）
-- ❌ 把 `.skill-install/` commit 進 repo（裡面是真實電腦名，而技能 repo 多半公開）
-- ❌ 目標目錄不存在時自己 `New-Item` 建起來（那台沒裝那個工具，建了只是留垃圾）
-- ❌ 擅自 `git pull`／`git commit`／`git push`（本技能只讀 git 狀態，不動 git）。**`git fetch` 不在此列**——它只更新 remote-tracking ref，不碰工作區也不碰 HEAD，而且不跑它的話步驟 2 的落後偵測是失效的
-- ❌ 順手「修正」原始檔的內容（同步就只是同步）
+- ❌ 把 `.skill-install/` commit 進 repo
+- ❌ 目標目錄不存在時自己 `New-Item` 建起來
+- ❌ 擅自 `git pull`／`git commit`／`git push`。`git fetch` 不在此列
+- ❌ 順手「修正」原始檔的內容
 
 ## 注意事項
 
 - 所有訊息使用**繁體中文**
 - **占位符要填在原始檔**。若做法是「原始檔留 `<你的帳號>` 占位符、裝好之後才在副本裡替換」，步驟 6 的 hash 比對會**每次都報不一致**。建議原始檔就填好本機的值，副本純粹是複製品
 - `SKILL.md` 不可存成含 BOM 的 UTF-8，否則 frontmatter 解析失敗、技能觸發不了。連帶地步驟 1 也會讀不到 `name:`、安裝名變空字串。`Copy-Item` 是位元組複製，不會改變編碼——BOM 問題只會在**編輯原始檔**時發生
-- 換行差異有兩個來源：**安裝器把副本寫成 CRLF**（如 `npx skills add`），以及 **`autocrlf=true` 把源檔改寫成 CRLF**（步驟 2 那條警告）。兩者都會讓步驟 6 報「內容差異」而內容其實一樣——用步驟 6 的正規化比對分辨，並在回報裡單獨列一類
+- 換行差異的兩個成因與判斷方式見步驟 2 的 CRLF 警告，步驟 6 會把它單獨列一類
 - 本 skill 的**原始檔**在 `agent-skill-sync/skills/skill-sync/`（`agent-skill-sync` 專案資料夾本身放哪由你決定，建議放雲端硬碟資料夾以便跨電腦同步）。這個技能自己也適用自己：改完在該專案說「同步技能」即可
