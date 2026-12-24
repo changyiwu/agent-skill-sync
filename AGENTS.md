@@ -24,7 +24,7 @@
 
 （無固定期限，依需要推進）
 
-## 目標與路線圖
+## 待辦
 
 - [x] 階段一：`skill-sync/SKILL.md` 成形（含 git 前置檢查、逐檔 hash 驗證、殘留檔偵測）
 - [x] 階段二：本專案自身初始化（AGENTS.md ＋ CLAUDE.md ＋ handoff.md ＋ README.md）
@@ -81,14 +81,6 @@ agent-skill-sync/
 - **逐檔驗證的正本是 `skills/skill-sync/verify-copies.ps1`，不要在 `SKILL.md` 或別的專案另寫一份比對**。要驗就呼叫它（`project-startup`、`project-shutdown` 就是這樣做，靠的是 `-Source`／`-Siblings`／`-Brief` 與結束代碼——改這些介面要連那兩個技能一起改）。它的 `$skip`、`$dests` 與 `SKILL.md` 步驟 1、4 是同一份規則，改一邊要一起改另一邊。它只讀不寫、不問 git，所以「不一致」不能直接讀成「副本落後」
 - **讀 `handoff.md` 先看「更新者 @ 哪台」**：技能副本每台各一份，交接檔描述的永遠是單機狀態，「88/88 全 `OK`」對另一台沒有任何意義
 
-## 同步層級（本專案初始化至第 3 層級）
-
-| 層級 | 平台 | 位置 | 讀取時機 |
-|------|------|------|---------|
-| L1 | 本地（GDrive） | `AGENTS.md`＋`handoff.md`＋`CLAUDE.md`（橋接）；另有專案上層的 `.skill-install/<電腦名>.json` | 每個 session |
-| L2 | GitHub | https://github.com/changyiwu/agent-skill-sync （公開） | 指定時 |
-| L3 | Obsidian | `agent-skill-sync/專案工作流程.md` | 有需要時 |
-
 ## 三個檔案的職責（依「時效性」分家，不是依「詳細程度」）
 
 | 檔案 | 時效 | 寫入方式 | 放什麼 |
@@ -103,6 +95,7 @@ agent-skill-sync/
 
 ## 工作約定
 
+- 同步：GitHub `changyiwu/agent-skill-sync`（公開）；Obsidian 筆記 `agent-skill-sync/專案工作流程.md`。
 - 任何 Agent、任何電腦：**開工先讀 `handoff.md`，收工必更新 `handoff.md`**
 - `handoff.md` **不進 git**（含真實電腦名與本機絕對路徑），跨電腦靠雲端硬碟同步——不要把它加回版控
 - 修改共用檔案前先讀最新內容，避免覆蓋其他 Agent 的變更
