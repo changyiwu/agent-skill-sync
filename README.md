@@ -109,7 +109,7 @@ pwsh -NoProfile -File (Join-Path $HOME '.claude' 'skills' 'skill-sync' 'verify-c
 
 ```json
 {
-  "computer": "PC-YI-FY",
+  "computer": "<電腦A>",
   "updated": "2026-08-01 21:04",
   "generatedBy": "skill-sync",
   "tools": {
